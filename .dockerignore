@@ -1,0 +1,13 @@
+.git
+node_modules
+.next
+data
+prisma/data
+*.db
+*.db-journal
+.env
+.env.*
+!.env.example
+tsconfig.tsbuildinfo
+npm-debug.log*
+.claude

@@ -19,7 +19,7 @@ app.prepare().then(() => {
 
   initSocketIO(httpServer)
 
-  httpServer.listen(port, () => {
+  httpServer.listen(port, hostname, () => {
     console.log(`> Orquesta OSS running at http://${hostname}:${port}`)
   })
 })
