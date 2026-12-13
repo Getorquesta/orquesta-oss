@@ -188,7 +188,25 @@ h1, h2, h3 {
   animation: rise-in 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Agent mesh — a pulse of light travelling along an edge with work in flight. */
+.mesh-flow {
+  stroke-dasharray: 10 140;
+  animation: mesh-flow 1.6s linear infinite;
+}
+@keyframes mesh-flow { from { stroke-dashoffset: 150; } to { stroke-dashoffset: 0; } }
+
+/* Agent mesh — soft breathing halo around nodes with an agent online. */
+.mesh-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mesh-pulse 2.4s ease-in-out infinite;
+}
+@keyframes mesh-pulse {
+  0%, 100% { opacity: 0.08; transform: scale(0.92); }
+  50%      { opacity: 0.2;  transform: scale(1.06); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-in, .animate-rise, .caret { animation: none; }
+  .animate-in, .animate-rise, .caret, .mesh-flow, .mesh-pulse { animation: none; }
   .card-glow:hover { transform: none; }
 }
