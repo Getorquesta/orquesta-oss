@@ -1,0 +1,42 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a project from the Product squad template
+        2. Set the engine to Codex
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: v0.4.0 or a commit sha
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it
+      options: [Docker Compose, npm run dev, npm start, Other]
+  - type: input
+    id: engine
+    attributes:
+      label: Engine and agent OS
+      placeholder: Claude Code on macOS 15 / Ollama on Ubuntu 24.04
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Server and agent output. Remove tokens (oat_…) and secrets first.
+      render: text
