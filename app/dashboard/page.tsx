@@ -2,17 +2,20 @@
 
 import { useState, useEffect, FormEvent } from 'react'
 import Link from 'next/link'
-import Image from 'next/image'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { DASHBOARD_VIEWS, viewHref, type DashboardView } from '@/components/layout/DashboardShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { AgentGrid } from '@/components/features/AgentGrid'
 import dynamic from 'next/dynamic'
 const AgentsView = dynamic(() => import('./agents/page'), { ssr: false })
+const MeshView = dynamic(() => import('@/components/features/MeshView').then((m) => m.MeshView), { ssr: false })
+const TemplatesView = dynamic(() => import('@/components/features/TemplatesView').then((m) => m.TemplatesView), { ssr: false })
 import { useSocket } from '@/hooks/useSocket'
-import { Plus, FolderOpen, Users, Zap, LogOut, Wifi, WifiOff, LayoutGrid, FolderKanban, Play, Bot, Terminal, Activity, ArrowUpRight, Sparkles } from 'lucide-react'
+import { Plus, FolderOpen, Users, Zap, LogOut, Wifi, WifiOff, LayoutGrid, FolderKanban, Play, Bot, Terminal, Activity, ArrowUpRight, Sparkles, Network, LayoutTemplate, Github, BookOpen } from 'lucide-react'
 import { formatRelative } from '@/lib/utils'
+import { BatonIcon, MusicStandIcon, ScoreIcon } from '@/components/icons/orchestra'
 
 interface Project {
   id: string
@@ -38,7 +41,10 @@ export default function DashboardPage() {
   const [seedingDemo, setSeedingDemo] = useState(false)
 
   // Dashboard view toggle
-  const [view, setView] = useState<'projects' | 'grid' | 'agents'>('projects')
+  const searchParams = useSearchParams()
+  const requested = searchParams.get('view') as DashboardView | null
+  const view: DashboardView = requested && DASHBOARD_VIEWS.includes(requested) ? requested : 'projects'
+  const setView = (v: DashboardView) => router.push(viewHref(v))
 
   // For grid view — project picker + socket
   const [selectedProjectId, setSelectedProjectId] = useState('')
@@ -117,74 +123,15 @@ export default function DashboardPage() {
     }
   }
 
-  const signOut = async () => {
-    await fetch('/api/auth/sign-out', { method: 'POST' })
-    router.push('/login')
-  }
 
-  const navItems = [
-    { id: 'projects' as const, label: 'Projects', icon: FolderKanban },
-    { id: 'grid' as const, label: 'Grid', icon: LayoutGrid },
-    { id: 'agents' as const, label: 'Agents', icon: Bot },
-  ]
 
   // Stats
   const onlineAgents = projects.filter(p => p.agentOnline).length
   const totalPrompts = projects.reduce((sum, p) => sum + p.promptCount, 0)
 
   return (
-    <div className="min-h-screen bg-[#09090b]">
-      {/* ══════════════════════════════════════════════════════════════════════
-          HEADER — Glassmorphism sticky nav
-          ══════════════════════════════════════════════════════════════════════ */}
-      <header className="sticky top-0 z-50 border-b border-zinc-800/60 bg-zinc-950/70 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
-          {/* Logo + Brand */}
-          <Link href="/dashboard" className="flex items-center gap-3 transition-opacity hover:opacity-90">
-            <div className="relative">
-              <Image src="/logo-mark.png" alt="Orquesta" width={30} height={30} className="invert" priority />
-              <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-green-500 ring-2 ring-[#09090b]" />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-base font-bold tracking-tight text-white">Orquesta</span>
-              <span className="rounded-md bg-green-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-green-400 ring-1 ring-inset ring-green-500/25">
-                OSS
-              </span>
-            </div>
-          </Link>
-
-          {/* Center — Navigation Tabs */}
-          <nav className="hidden md:flex items-center gap-1 rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-1">
-            {navItems.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                onClick={() => setView(id)}
-                className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all duration-200 ${
-                  view === id
-                    ? 'bg-green-500/15 text-green-300 shadow-sm shadow-green-500/10 ring-1 ring-inset ring-green-500/30'
-                    : 'text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-200'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {label}
-              </button>
-            ))}
-          </nav>
-
-          {/* Right — Actions */}
-          <div className="flex items-center gap-3">
-            <button
-              onClick={signOut}
-              className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-zinc-500 transition-all hover:bg-zinc-800/60 hover:text-zinc-300"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-7xl px-6 py-8">
+    <>
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-10">
         {/* ══════════════════════════════════════════════════════════════════════
             HERO / STATS — Welcome section with key metrics
             ══════════════════════════════════════════════════════════════════════ */}
@@ -307,24 +254,51 @@ export default function DashboardPage() {
                 ))}
               </div>
             ) : projects.length === 0 ? (
-              /* Empty state */
-              <div className="relative overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/50 py-20 text-center">
-                <div className="absolute inset-0 bg-gradient-to-b from-green-500/5 via-transparent to-transparent" />
-                <div className="relative">
+              /* Empty state — three ways in */
+              <div className="relative overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/50 px-6 py-14">
+                <div className="absolute inset-0 bg-gradient-to-b from-green-500/[0.06] via-transparent to-transparent" />
+                <div className="absolute inset-0 bg-grid opacity-40 [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)]" />
+                <div className="relative mx-auto max-w-3xl text-center">
                   <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-green-500/20 bg-green-500/10 shadow-lg shadow-green-900/20">
-                    <FolderOpen className="h-8 w-8 text-green-400" />
+                    <BatonIcon className="h-8 w-8 text-green-400" />
                   </div>
-                  <p className="text-2xl font-bold tracking-tight text-white">Welcome to Orquesta</p>
-                  <p className="mx-auto mt-2 max-w-sm text-sm text-zinc-500">
-                    Create a project and connect an agent, or try the demo to see what it looks like in action.
+                  <p className="text-3xl font-bold tracking-tight text-white">Welcome to Orquesta</p>
+                  <p className="mx-auto mt-2 max-w-lg text-sm text-zinc-400">
+                    Each project is an agent: pick the engine (Claude Code, Codex, Gemini, Ollama, any CLI) and the machine it plays on.
                   </p>
-                  <div className="mt-7 flex items-center justify-center gap-3">
-                    <Button onClick={seedDemo} variant="outline" loading={seedingDemo}>
-                      <Play className="h-4 w-4" /> Try the Demo
-                    </Button>
-                    <Button onClick={() => setShowCreate(true)} variant="gradient">
-                      <Plus className="h-4 w-4" /> Create Project
-                    </Button>
+                  <div className="mt-9 grid gap-3 text-left sm:grid-cols-3">
+                    <button
+                      type="button"
+                      onClick={() => setView('templates')}
+                      className="group relative rounded-xl border border-green-500/30 bg-green-500/[0.06] p-5 transition-all hover:-translate-y-0.5 hover:border-green-500/50 hover:shadow-lg hover:shadow-green-900/20"
+                    >
+                      <span className="absolute right-3 top-3 rounded-full bg-green-500/15 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-green-300">Fastest</span>
+                      <MusicStandIcon className="h-6 w-6 text-green-400" />
+                      <p className="mt-3 text-sm font-semibold text-white">Start from a template</p>
+                      <p className="mt-1 text-xs leading-relaxed text-zinc-400">A whole team of agents, roles and mesh links in one click.</p>
+                      <ArrowUpRight className="mt-3 h-4 w-4 text-green-400 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCreate(true)}
+                      className="group rounded-xl border border-zinc-800 bg-zinc-950/40 p-5 transition-all hover:-translate-y-0.5 hover:border-zinc-700"
+                    >
+                      <ScoreIcon className="h-6 w-6 text-zinc-300" />
+                      <p className="mt-3 text-sm font-semibold text-white">Blank project</p>
+                      <p className="mt-1 text-xs leading-relaxed text-zinc-400">One agent. A short checklist walks you through connecting it.</p>
+                      <Plus className="mt-3 h-4 w-4 text-zinc-500 transition-colors group-hover:text-white" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={seedDemo}
+                      disabled={seedingDemo}
+                      className="group rounded-xl border border-zinc-800 bg-zinc-950/40 p-5 transition-all hover:-translate-y-0.5 hover:border-zinc-700 disabled:opacity-60"
+                    >
+                      <Play className="h-6 w-6 text-zinc-300" />
+                      <p className="mt-3 text-sm font-semibold text-white">{seedingDemo ? 'Loading the demo…' : 'Look around first'}</p>
+                      <p className="mt-1 text-xs leading-relaxed text-zinc-400">A demo project with history, no machine needed.</p>
+                      <ArrowUpRight className="mt-3 h-4 w-4 text-zinc-500 transition-colors group-hover:text-white" />
+                    </button>
                   </div>
                 </div>
               </div>
@@ -531,49 +505,15 @@ export default function DashboardPage() {
         {/* ══════════════════════════════════════════════════════════════════════
             AGENTS VIEW
             ══════════════════════════════════════════════════════════════════════ */}
+        {view === 'mesh' && <MeshView />}
+
+        {view === 'templates' && <TemplatesView onOpenMesh={() => { setView('mesh'); load() }} />}
+
         {view === 'agents' && (
           <AgentsView />
         )}
       </main>
-
-      {/* ══════════════════════════════════════════════════════════════════════
-          FOOTER
-          ══════════════════════════════════════════════════════════════════════ */}
-      <footer className="border-t border-zinc-800/50 bg-zinc-950/50">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-[11px] text-zinc-600">
-              Orquesta OSS v0.3.0
-            </span>
-            <span className="text-zinc-800">|</span>
-            <span className="flex items-center gap-1.5 text-[11px] text-zinc-600">
-              <span className="relative flex h-1.5 w-1.5">
-                {onlineAgents > 0 && <span className="absolute inline-flex h-full w-full animate-pulse rounded-full bg-green-500 opacity-60" />}
-                <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${onlineAgents > 0 ? 'bg-green-500' : 'bg-zinc-600'}`} />
-              </span>
-              {onlineAgents} agent{onlineAgents !== 1 ? 's' : ''} connected
-            </span>
-          </div>
-          <div className="flex items-center gap-4">
-            <a
-              href="https://github.com/orquesta"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-mono text-[11px] text-zinc-600 transition-colors hover:text-zinc-400"
-            >
-              GitHub
-            </a>
-            <a
-              href="https://docs.orquesta.dev"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-mono text-[11px] text-zinc-600 transition-colors hover:text-zinc-400"
-            >
-              Docs
-            </a>
-          </div>
-        </div>
-      </footer>
-    </div>
+    </>
   )
 }
+

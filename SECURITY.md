@@ -12,8 +12,9 @@ public issue for anything exploitable. We aim to acknowledge within 72 hours.
 ## Before you expose it to a network
 
 - **Set `BETTER_AUTH_SECRET` to a value you generated** — `openssl rand -base64 32`.
-  It signs every session. Docker Compose refuses to start without one, on
-  purpose: a default baked into this repo would be a secret everyone can read.
+  It signs every session. The Docker image generates one per install on first
+  boot if you set none, and keeps it in the data volume (`/app/data/.auth-secret`)
+  — never a default baked into the repo or the image, which everyone could read.
 - **Terminate TLS in front of it.** The server speaks plain HTTP; session
   cookies and agent tokens are only as private as the transport.
 - **It binds to `localhost` by default** (`HOSTNAME` env var). Set it to
@@ -48,3 +49,19 @@ The reference agent (`agent/index.js`) spawns PTYs and runs the CLIs you
 configure, as the user that started it, with that user's environment and file
 access. A backend that drives terminals cannot be sandboxed from them — run it
 as a user whose blast radius you accept, not as root.
+
+Prompts are run by the engine the project picked (Claude Code, Codex, Gemini
+CLI, OpenCode, Aider, Ollama). The agent passes the prompt as a single argument
+with no shell, so prompt text is never interpreted as a command — but the engine
+itself can still edit files and run commands, which is its job. Keep in mind:
+
+- **Anyone who can send prompts to a project can make its machine's engine act.**
+  Invite members accordingly, and keep `--workdir` pointed at the code you mean
+  to expose.
+- **Custom engines are opt-in per machine.** A project owner can set an
+  arbitrary command, but a machine only runs it if its agent was started with
+  `--allow-custom-engine`. Leave it off on machines you share.
+- **`--auto-approve`** puts engines in their own accept-edits / full-auto mode.
+  Without it they keep their default prompting behaviour.
+- **Prompts run on one machine only**: the project's preferred machine if it is
+  online, otherwise the first connected one. Revoke a token to take a machine out.

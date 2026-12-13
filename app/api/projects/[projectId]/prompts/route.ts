@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { auth } from '@/lib/auth'
 import { getIO } from '@/lib/socket'
+import { dispatchPrompt } from '@/lib/dispatch'
 
 export async function GET(
   req: NextRequest,
@@ -104,12 +105,7 @@ export async function POST(
       const io = getIO()
       io.to(`project-${projectId}`).emit('prompt:new', promptWithUser)
       // Dispatch to agent if running
-      if (status === 'running') {
-        io.to(`project-${projectId}`).emit('execute', {
-          promptId: prompt.id,
-          content: prompt.content,
-        })
-      }
+      if (status === 'running') await dispatchPrompt(projectId, prompt)
     } catch {
       // Socket.io not available
     }

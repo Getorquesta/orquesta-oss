@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { getIO } from '@/lib/socket'
-import { hashToken } from '@/lib/utils'
+import { dispatchPrompt } from '@/lib/dispatch'
 import { auth } from '@/lib/auth'
 
 // Dashboard calls this to execute a prompt — emits Socket.io event to the agent
@@ -19,6 +18,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'promptId and projectId required' }, { status: 400 })
     }
 
+    const member = await db.projectMember.findUnique({
+      where: { userId_projectId: { userId: session.user.id, projectId } },
+    })
+    if (!member) {
+      return NextResponse.json({ error: 'Prompt not found' }, { status: 404 })
+    }
+
     const prompt = await db.prompt.findFirst({
       where: { id: promptId, projectId },
     })
@@ -33,17 +39,9 @@ export async function POST(req: NextRequest) {
       data: { status: 'running', startedAt: new Date() },
     })
 
-    // Emit execute event to agents in this project room
-    try {
-      const io = getIO()
-      io.to(`project-${projectId}`).emit('execute', {
-        promptId,
-        content: prompt.content,
-      })
-    } catch {
-      // Socket.io may not be initialized in test environments
-      console.warn('[api/agent/execute] Socket.io not available')
-    }
+    // Hand it to one agent of the project (the chosen machine when online)
+    const agentId = await dispatchPrompt(projectId, { id: promptId, content: prompt.content })
+    if (!agentId) console.warn('[api/agent/execute] no agent online for', projectId)
 
     return NextResponse.json({ ok: true, promptId })
   } catch (err) {

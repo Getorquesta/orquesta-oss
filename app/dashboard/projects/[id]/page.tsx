@@ -8,16 +8,19 @@ import { PromptInput } from '@/components/features/PromptInput'
 import { PromptTimeline } from '@/components/features/PromptTimeline'
 import { TeamManager } from '@/components/features/TeamManager'
 import { ConnectionGuide } from '@/components/features/ConnectionGuide'
+import { RuntimePanel } from '@/components/features/RuntimePanel'
+import { ProjectSetup, agentCommand } from '@/components/features/ProjectSetup'
+import { TuningForkIcon } from '@/components/icons/orchestra'
 import { useSocket } from '@/hooks/useSocket'
 import { useToast } from '@/components/ui/toast'
 import {
-  ArrowLeft, MessageSquare, Users, Key, Copy, Check,
+  ChevronRight, MessageSquare, Users, Key, Copy, Check,
   Plus, Trash2, Puzzle, Code2, Terminal,
   Package, Loader2, Settings, Save, FileCode, ExternalLink,
   Clock,
 } from 'lucide-react'
 
-type Tab = 'prompts' | 'team' | 'tokens' | 'integrations' | 'settings'
+type Tab = 'prompts' | 'runtime' | 'team' | 'tokens' | 'integrations' | 'settings'
 
 interface AgentToken {
   id: string
@@ -79,6 +82,8 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
       }
     }
     init()
+    loadTokens()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId])
 
   const loadTokens = async () => {
@@ -154,7 +159,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
 
   if (!project) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#09090b]">
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3">
         <div className="h-6 w-6 animate-spin rounded-full border-2 border-green-500 border-t-transparent" />
         <p className="font-mono text-xs uppercase tracking-wider text-zinc-500">Loading project…</p>
       </div>
@@ -163,6 +168,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: 'prompts', label: 'Prompts', icon: <MessageSquare className="h-4 w-4" /> },
+    { id: 'runtime', label: 'Runtime', icon: <TuningForkIcon className="h-4 w-4" /> },
     { id: 'team', label: 'Team', icon: <Users className="h-4 w-4" /> },
     { id: 'tokens', label: 'Tokens', icon: <Key className="h-4 w-4" /> },
     { id: 'integrations', label: 'Integrations', icon: <Puzzle className="h-4 w-4" /> },
@@ -170,19 +176,17 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
   ]
 
   return (
-    <div className="min-h-screen bg-[#09090b]">
+    <div>
       {/* Header */}
       <header className="relative overflow-hidden border-b border-zinc-800">
         <div className="absolute inset-0 bg-gradient-to-br from-green-600/[0.07] via-transparent to-emerald-600/[0.04]" />
         <div className="absolute inset-0 bg-zinc-900/60 backdrop-blur-sm" />
         <div className="relative mx-auto max-w-6xl px-6 py-5">
-          <Link
-            href="/dashboard"
-            className="mb-4 inline-flex items-center gap-1.5 text-sm text-zinc-400 transition-all duration-200 hover:text-white"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Projects
-          </Link>
+          <nav aria-label="Breadcrumb" className="mb-4 flex items-center gap-1 text-xs text-zinc-500">
+            <Link href="/dashboard" className="transition-colors hover:text-white">Projects</Link>
+            <ChevronRight className="h-3 w-3 text-zinc-700" />
+            <span className="truncate text-zinc-300">{project.name}</span>
+          </nav>
           <div className="flex items-center gap-5">
             <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-green-600 text-xl font-bold text-white shadow-lg shadow-green-900/40 ring-1 ring-white/10">
               {project.name[0]?.toUpperCase()}
@@ -227,7 +231,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
       {/* Tabs */}
       <div className="border-b border-zinc-800 bg-[#09090b]">
         <div className="mx-auto max-w-6xl px-6 py-3">
-          <nav className="inline-flex gap-1 rounded-xl bg-zinc-900/80 p-1 ring-1 ring-white/5">
+          <nav className="inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-zinc-900/80 p-1 ring-1 ring-white/5">
             {tabs.map((t) => (
               <button
                 key={t.id}
@@ -250,10 +254,13 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
       <main className="mx-auto max-w-6xl px-6 py-8">
         {tab === 'prompts' && (
           <div className="space-y-6">
+            <ProjectSetup projectId={projectId} appUrl={appUrl} onOpenRuntime={() => setTab('runtime')} />
             <PromptInput projectId={projectId} agentOnline={agentOnline} />
             <PromptTimeline projectId={projectId} socket={socket} />
           </div>
         )}
+
+        {tab === 'runtime' && <RuntimePanel projectId={projectId} />}
 
         {tab === 'team' && (
           <TeamManager projectId={projectId} currentUserId={currentUserId} />
@@ -301,10 +308,10 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
                 <p className="mt-4 font-mono text-xs uppercase tracking-wider text-zinc-400">Run your agent with</p>
                 <div className="group relative mt-2">
                   <code className="block overflow-x-auto whitespace-nowrap rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5 font-mono text-xs text-zinc-300">
-                    {`ORQUESTA_API_URL=${appUrl} npx orquesta-agent --token ${newTokenValue}`}
+                    {agentCommand(appUrl, newTokenValue)}
                   </code>
                   <button
-                    onClick={() => copyText(`ORQUESTA_API_URL=${appUrl} npx orquesta-agent --token ${newTokenValue}`, 'token-cmd')}
+                    onClick={() => copyText(agentCommand(appUrl, newTokenValue), 'token-cmd')}
                     className="absolute right-2 top-2 rounded-md p-1.5 text-zinc-500 opacity-0 transition-all duration-200 hover:bg-zinc-800 hover:text-white group-hover:opacity-100"
                   >
                     {copied === 'token-cmd' ? <Check className="h-3.5 w-3.5 text-green-400" /> : <Copy className="h-3.5 w-3.5" />}

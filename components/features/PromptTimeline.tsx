@@ -673,7 +673,7 @@ export function PromptTimeline({ projectId, socket }: PromptTimelineProps) {
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-800 bg-zinc-900/40 py-16 text-center">
           <Terminal className="mb-3 h-8 w-8 text-zinc-600" />
           <p className="text-sm font-medium text-zinc-400">No prompts yet</p>
-          <p className="mt-1 text-sm text-zinc-600">Submit one below to get started.</p>
+          <p className="mt-1 text-sm text-zinc-600">Write one above to get started.</p>
         </div>
       ) : filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-12 text-center">

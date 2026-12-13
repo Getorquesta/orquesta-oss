@@ -27,7 +27,12 @@ RUN npm run build
 FROM node:20-slim AS runner
 WORKDIR /app
 
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    HOSTNAME=0.0.0.0 \
+    PORT=3000 \
+    DATABASE_URL=file:/app/data/orquesta.db \
+    BETTER_AUTH_URL=http://localhost:3000 \
+    NEXT_PUBLIC_APP_URL=http://localhost:3000
 
 RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
 
@@ -43,12 +48,19 @@ COPY --from=builder /app/lib ./lib
 COPY --from=builder /app/server.ts ./server.ts
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /app/agent ./agent
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/next.config.ts ./next.config.ts
+COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 RUN mkdir -p /app/data && chown nextjs:nodejs /app/data
 
 USER nextjs
 
 EXPOSE 3000
+VOLUME ["/app/data"]
 
-# Run migrations and start server
-CMD ["sh", "-c", "npx prisma db push --skip-generate && node -r tsx/cjs server.ts"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/auth/get-session').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"
+
+# Generates a per-install auth secret if none is set, syncs the schema, starts.
+ENTRYPOINT ["docker-entrypoint.sh"]
