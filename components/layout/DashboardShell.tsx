@@ -141,7 +141,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               <a href="https://github.com/Getorquesta/orquesta-oss#readme" target="_blank" rel="noopener noreferrer" aria-label="Docs" className="rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800/60 hover:text-zinc-200">
                 <BookOpen className="h-4 w-4" />
               </a>
-              <span className="ml-1 font-mono text-[10px] text-zinc-600">v0.3.0</span>
+              <span className="ml-1 font-mono text-[10px] text-zinc-600">v0.4.0</span>
             </div>
             <button
               onClick={signOut}

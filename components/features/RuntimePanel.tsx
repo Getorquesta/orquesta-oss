@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/components/ui/toast'
 import { ENGINES, getEngine, type EngineInfo } from '@/lib/engines'
-import { Check, Monitor, Server, Laptop, AlertTriangle, Save, Shuffle } from 'lucide-react'
+import { Check, Monitor, Server, Laptop, AlertTriangle, Save, Shuffle, SquareTerminal } from 'lucide-react'
+import { ENGINE_LOGO_PATHS } from './engineLogos'
 import { TuningForkIcon } from '@/components/icons/orchestra'
 
 export interface Machine {
@@ -40,11 +41,43 @@ const TINTS: Record<EngineInfo['tint'], string> = {
   rose: 'from-rose-500/25 to-rose-500/5 text-rose-300 ring-rose-500/30',
 }
 
+/** How each vendor mark is painted: its own brand colour on a quiet tile. */
+const LOGO_STYLE: Record<string, { tile: string; fill: string }> = {
+  claude: { tile: 'bg-[#D97757]/12 ring-[#D97757]/35', fill: '#D97757' },
+  codex: { tile: 'bg-white/[0.06] ring-white/15', fill: '#F4F4F5' },
+  gemini: { tile: 'bg-[#4285F4]/10 ring-[#8E75B2]/35', fill: 'url(#gemini)' },
+  opencode: { tile: 'bg-white/[0.06] ring-white/15', fill: '#F4F4F5' },
+  ollama: { tile: 'bg-white/[0.06] ring-white/15', fill: '#F4F4F5' },
+}
+
 export function EngineMark({ engine, size = 'md' }: { engine: EngineInfo; size?: 'sm' | 'md' }) {
+  const gradientId = useId()
   const dims = size === 'sm' ? 'h-6 w-6 text-[9px] rounded-md' : 'h-10 w-10 text-xs rounded-xl'
+  const glyph = size === 'sm' ? 'h-3.5 w-3.5' : 'h-5 w-5'
+  const path = ENGINE_LOGO_PATHS[engine.id]
+  const style = LOGO_STYLE[engine.id]
+  if (path && style) {
+    const fill = style.fill === 'url(#gemini)' ? `url(#${gradientId})` : style.fill
+    return (
+      <span title={`${engine.name} · ${engine.vendor}`} className={`inline-flex shrink-0 items-center justify-center ring-1 ring-inset ${dims} ${style.tile}`}>
+        <svg viewBox="0 0 24 24" className={glyph} aria-hidden="true">
+          {engine.id === 'gemini' && (
+            <defs>
+              <linearGradient id={gradientId} x1="0" y1="24" x2="24" y2="0" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stopColor="#4285F4" />
+                <stop offset="0.55" stopColor="#9B72CB" />
+                <stop offset="1" stopColor="#D96570" />
+              </linearGradient>
+            </defs>
+          )}
+          <path d={path} fill={fill} />
+        </svg>
+      </span>
+    )
+  }
   return (
-    <span className={`inline-flex shrink-0 items-center justify-center bg-gradient-to-br font-mono font-bold ring-1 ring-inset ${dims} ${TINTS[engine.tint]}`}>
-      {engine.mark}
+    <span title={`${engine.name} · ${engine.vendor}`} className={`inline-flex shrink-0 items-center justify-center bg-gradient-to-br font-mono font-bold ring-1 ring-inset ${dims} ${TINTS[engine.tint]}`}>
+      {engine.id === 'custom' ? <SquareTerminal className={glyph} /> : engine.mark}
     </span>
   )
 }
@@ -306,7 +339,7 @@ export function RuntimePanel({ projectId }: { projectId: string }) {
             {runtime.machines.map((m) => {
               const Icon = machineIcon(m)
               const on = runtime.machineId === m.id
-              const hasEngine = m.engines?.includes(runtime.engine)
+              const hasEngine = m.engines?.includes(selected.id)
               return (
                 <li key={m.id}>
                   <button
@@ -333,14 +366,14 @@ export function RuntimePanel({ projectId }: { projectId: string }) {
                         <span className="mt-2 flex flex-wrap gap-1">
                           {m.engines.length === 0 && <span className="text-[10px] text-amber-300/80">No engines installed</span>}
                           {m.engines.map((id) => (
-                            <span key={id} title={getEngine(id).name} className={id === runtime.engine ? '' : 'opacity-50'}>
+                            <span key={id} title={getEngine(id).name} className={id === selected.id ? '' : 'opacity-50'}>
                               <EngineMark engine={getEngine(id)} size="sm" />
                             </span>
                           ))}
                         </span>
                       )}
                       {m.online && m.engines && !hasEngine && (
-                        <span className="mt-1.5 block text-[10px] text-amber-300/80">Missing {getEngine(runtime.engine).name}</span>
+                        <span className="mt-1.5 block text-[10px] text-amber-300/80">Missing {selected.name}</span>
                       )}
                     </span>
                     {on && <Check className="h-4 w-4 shrink-0 text-green-400" />}

@@ -24,8 +24,9 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-<!-- TODO: replace with a 20-second GIF: template → team created → prompt runs on another machine -->
-<p align="center"><em>Screenshot / demo GIF goes here.</em></p>
+<p align="center">
+  <img src="docs/demo.gif" alt="Create a five-agent team from a template, watch them ask each other for work on the mesh, then run a prompt with Codex on another machine" width="900">
+</p>
 
 ---
 

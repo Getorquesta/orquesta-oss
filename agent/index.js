@@ -18,6 +18,7 @@
  *   --auto-approve          let engines edit files without asking (their own
  *                           "accept edits" / "full auto" mode)
  *   --workdir <dir>         where prompts run (default: current directory)
+ *   --name <label>          how this machine shows in the dashboard (default: hostname)
  */
 
 const { io } = require('socket.io-client')
@@ -36,19 +37,23 @@ function parseArgs() {
     if (args[i] === '--url' && args[i + 1]) result.url = args[++i]
     if (args[i] === '--token' && args[i + 1]) result.token = args[++i]
     if (args[i] === '--workdir' && args[i + 1]) result.workdir = args[++i]
+    if (args[i] === '--name' && args[i + 1]) result.name = args[++i]
     if (args[i] === '--allow-custom-engine') result.allowCustom = true
     if (args[i] === '--auto-approve') result.autoApprove = true
   }
   return {
     url: result.url || process.env.ORQUESTA_API_URL || process.env.ORQUESTA_URL || 'http://localhost:3000',
     token: result.token || process.env.ORQUESTA_TOKEN || '',
+    machineName: (result.name || process.env.ORQUESTA_MACHINE_NAME || os.hostname()).slice(0, 64),
     workdir: path.resolve(result.workdir || process.env.ORQUESTA_WORKDIR || process.cwd()),
     allowCustom: !!result.allowCustom || process.env.ORQUESTA_ALLOW_CUSTOM_ENGINE === '1',
     autoApprove: !!result.autoApprove || process.env.ORQUESTA_AUTO_APPROVE === '1',
   }
 }
 
-const { url: serverUrl, token: agentToken, workdir, allowCustom, autoApprove } = parseArgs()
+const { url: serverUrl, token: agentToken, workdir, allowCustom, autoApprove, machineName } = parseArgs()
+// Shown in the dashboard; the home directory is shortened so usernames don't leak.
+const displayWorkdir = workdir.startsWith(os.homedir()) ? '~' + workdir.slice(os.homedir().length) : workdir
 
 if (!agentToken) {
   console.error('[agent] Error: token required. Use --token oat_xxx or ORQUESTA_TOKEN env var')
@@ -59,7 +64,7 @@ if (!agentToken) {
 
 const engines = detectEngines({ allowCustom })
 console.log(`[agent] Connecting to ${serverUrl}…`)
-console.log(`[agent] Machine ${os.hostname()} · engines found: ${engines.length ? engines.join(', ') : 'none (install one, e.g. ' + INSTALL_HINTS.claude + ')'}`)
+console.log(`[agent] Machine ${machineName} · engines found: ${engines.length ? engines.join(', ') : 'none (install one, e.g. ' + INSTALL_HINTS.claude + ')'}`)
 console.log(`[agent] Working directory: ${workdir}`)
 
 const socket = io(serverUrl, {
@@ -67,11 +72,11 @@ const socket = io(serverUrl, {
   // Tells the dashboard which machine this is and what it can run.
   query: {
     type: 'agent',
-    hostname: os.hostname(),
+    hostname: machineName,
     os: `${os.platform()} ${os.arch()}`,
     nodeVersion: process.version,
     agentVersion: AGENT_VERSION,
-    workingDir: workdir,
+    workingDir: displayWorkdir,
     permissionMode: autoApprove ? 'auto' : 'supervised',
     engines: JSON.stringify(engines),
   },
@@ -190,7 +195,7 @@ socket.on('execute', async ({ promptId, content, engine }) => {
 
   try {
     const run = buildCommand(engine, content, { allowCustom, autoApprove })
-    emitLog('info', 'system', `Running with ${run.label} on ${os.hostname()}`)
+    emitLog('info', 'system', `Running with ${run.label} on ${machineName}`)
     let finalResult = ''
     let plainTail = ''
 
@@ -252,7 +257,7 @@ socket.on('execute', async ({ promptId, content, engine }) => {
         if (err.code === 'ENOENT') {
           const id = (engine && engine.id) || 'claude'
           const hint = INSTALL_HINTS[id] ? ` Install it with: ${INSTALL_HINTS[id]}` : ''
-          const msg = `${run.label} is not installed on ${os.hostname()} ("${run.command}" not found).${hint}`
+          const msg = `${run.label} is not installed on ${machineName} ("${run.command}" not found).${hint}`
           console.error(`[agent] ${msg}`)
           emitLog('error', 'system', msg)
           reject(new Error(msg))
