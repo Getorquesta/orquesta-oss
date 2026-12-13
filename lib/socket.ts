@@ -2,6 +2,8 @@ import { Server as SocketIOServer, Socket } from 'socket.io'
 import type { Server as HttpServer } from 'http'
 import { db } from './db'
 import crypto from 'crypto'
+import { ENGINES } from './engines'
+import { completeMeshRequestForPrompt } from './mesh'
 
 // Store on global so all Next.js module bundle instances share the same reference
 declare global {
@@ -76,6 +78,12 @@ async function handleAgentConnection(socket: Socket) {
 
   // Store agent config from handshake query
   const agentInfo = socket.handshake.query as Record<string, string>
+  // Engines the agent found on its PATH — keep only ids we know.
+  let engines: string | undefined
+  try {
+    const parsed = JSON.parse(agentInfo.engines || 'null')
+    if (Array.isArray(parsed)) engines = JSON.stringify(parsed.filter((e) => typeof e === 'string' && ENGINES.some((k) => k.id === e)))
+  } catch { /* old agents send nothing */ }
   try {
     await db.agentConfig.upsert({
       where: { agentTokenId: agentToken.id },
@@ -89,6 +97,7 @@ async function handleAgentConnection(socket: Socket) {
         cliPreference: agentInfo.cliPreference || 'auto',
         permissionMode: agentInfo.permissionMode || 'auto',
         workingDir: agentInfo.workingDir || null,
+        engines: engines ?? null,
         lastConnectedAt: new Date(),
       },
       update: {
@@ -99,6 +108,7 @@ async function handleAgentConnection(socket: Socket) {
         cliPreference: agentInfo.cliPreference || undefined,
         permissionMode: agentInfo.permissionMode || undefined,
         workingDir: agentInfo.workingDir || undefined,
+        engines,
         lastConnectedAt: new Date(),
       },
     })
@@ -114,6 +124,13 @@ async function handleAgentConnection(socket: Socket) {
   })
   console.log(`[socket] Agent connected: ${agentToken.name} (project ${agentToken.projectId})`)
 
+  // An agent may only write to prompts of its own project.
+  const ownsPrompt = async (promptId: string) =>
+    !!promptId && !!(await db.prompt.findFirst({
+      where: { id: promptId, projectId: agentToken.projectId },
+      select: { id: true },
+    }))
+
   // ── Agent → Server events ─────────────────────────────────────────────────
 
   socket.on('log', async (data: {
@@ -124,6 +141,7 @@ async function handleAgentConnection(socket: Socket) {
     sequence: number
   }) => {
     try {
+      if (!(await ownsPrompt(data.promptId))) return
       await db.agentLog.create({
         data: {
           promptId: data.promptId,
@@ -152,6 +170,7 @@ async function handleAgentConnection(socket: Socket) {
     }>
   }) => {
     try {
+      if (!(await ownsPrompt(data.promptId))) return
       for (const commit of data.commits) {
         await db.gitCommit.create({
           data: {
@@ -183,6 +202,7 @@ async function handleAgentConnection(socket: Socket) {
     result?: string
   }) => {
     try {
+      if (!(await ownsPrompt(data.promptId))) return
       const status = data.exitCode === 0 ? 'completed' : 'failed'
       await db.prompt.update({
         where: { id: data.promptId },
@@ -200,6 +220,7 @@ async function handleAgentConnection(socket: Socket) {
         tokensUsed: data.tokensUsed,
         costCents: data.costCents,
       })
+      await completeMeshRequestForPrompt(data.promptId, status === 'completed', data.result)
       console.log(`[socket] Prompt ${data.promptId} ${status}`)
     } catch (err) {
       console.error('[socket] Failed to update prompt on complete:', err)

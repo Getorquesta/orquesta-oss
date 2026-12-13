@@ -13,19 +13,20 @@ datasource db {
 // ── Better Auth required tables ──────────────────────────────────────────────
 
 model User {
-  id            String    @id
+  id            String   @id
   name          String
-  email         String    @unique
-  emailVerified Boolean   @default(false)
+  email         String   @unique
+  emailVerified Boolean  @default(false)
   image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  sessions      Session[]
-  accounts      Account[]
+  sessions       Session[]
+  accounts       Account[]
   projectMembers ProjectMember[]
-  cliTokens     CliToken[]
-  prompts       Prompt[]
+  cliTokens      CliToken[]
+  prompts        Prompt[]
+  meshLinks      MeshLink[]
 }
 
 model Session {
@@ -41,20 +42,20 @@ model Session {
 }
 
 model Account {
-  id                   String    @id
-  accountId            String
-  providerId           String
-  userId               String
-  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  accessToken          String?
-  refreshToken         String?
-  idToken              String?
-  accessTokenExpiresAt DateTime?
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
   refreshTokenExpiresAt DateTime?
-  scope                String?
-  password             String?
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 }
 
 model Verification {
@@ -76,24 +77,35 @@ model Project {
   publishedToFeed Boolean  @default(false)
   createdAt       DateTime @default(now())
 
+  // Runtime — what runs the prompts and where. See lib/engines.ts.
+  engine        String  @default("claude") // engine id: claude | codex | gemini | opencode | aider | ollama | custom
+  engineModel   String? // optional model override, passed to the engine
+  engineCommand String? // custom engine only: argv template, {prompt} is replaced
+  machineId     String? // preferred AgentToken id; falls back to any online agent
+
   members      ProjectMember[]
   prompts      Prompt[]
   agentTokens  AgentToken[]
   gitCommits   GitCommit[]
   agentConfigs AgentConfig[]
+
+  meshLinksOut    MeshLink[]    @relation("MeshLinkFrom")
+  meshLinksIn     MeshLink[]    @relation("MeshLinkTo")
+  meshRequestsOut MeshRequest[] @relation("MeshRequestFrom")
+  meshRequestsIn  MeshRequest[] @relation("MeshRequestTo")
 }
 
 model GitCommit {
-  id        String   @id @default(cuid())
-  projectId String
-  promptId  String?
-  hash      String
-  message   String
-  diff      String?
-  filesChanged Int   @default(0)
-  insertions   Int   @default(0)
-  deletions    Int   @default(0)
-  createdAt DateTime @default(now())
+  id           String   @id @default(cuid())
+  projectId    String
+  promptId     String?
+  hash         String
+  message      String
+  diff         String?
+  filesChanged Int      @default(0)
+  insertions   Int      @default(0)
+  deletions    Int      @default(0)
+  createdAt    DateTime @default(now())
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   prompt  Prompt? @relation(fields: [promptId], references: [id], onDelete: SetNull)
@@ -116,26 +128,26 @@ model ProjectMember {
 }
 
 model AgentToken {
-  id        String    @id @default(cuid())
-  projectId String
-  name      String
-  tokenHash String    @unique
+  id         String    @id @default(cuid())
+  projectId  String
+  name       String
+  tokenHash  String    @unique
   lastSeenAt DateTime?
-  createdAt DateTime  @default(now())
-  revokedAt DateTime?
+  createdAt  DateTime  @default(now())
+  revokedAt  DateTime?
 
   project Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   config  AgentConfig?
 }
 
 model CliToken {
-  id          String    @id @default(cuid())
-  userId      String
-  name        String
-  tokenHash   String    @unique
-  llmEndpoints String?  // JSON string
-  createdAt   DateTime  @default(now())
-  revokedAt   DateTime?
+  id           String    @id @default(cuid())
+  userId       String
+  name         String
+  tokenHash    String    @unique
+  llmEndpoints String? // JSON string
+  createdAt    DateTime  @default(now())
+  revokedAt    DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -150,15 +162,16 @@ model Prompt {
   error       String?
   tokensUsed  Int?
   costCents   Int?
-  source      String    @default("dashboard") // dashboard | cli | api
+  source      String    @default("dashboard") // dashboard | cli | api | mesh
   createdAt   DateTime  @default(now())
   startedAt   DateTime?
   completedAt DateTime?
 
-  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  user       User        @relation(fields: [userId], references: [id])
-  logs       AgentLog[]
-  gitCommits GitCommit[]
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id])
+  logs        AgentLog[]
+  gitCommits  GitCommit[]
+  meshRequest MeshRequest?
 }
 
 model AgentLog {
@@ -184,11 +197,55 @@ model AgentConfig {
   os              String?
   nodeVersion     String?
   agentVersion    String?
-  cliPreference   String   @default("auto")  // auto | claude | orquesta
-  permissionMode  String   @default("auto")  // auto | supervised
+  cliPreference   String   @default("auto") // auto | claude | orquesta
+  permissionMode  String   @default("auto") // auto | supervised
   workingDir      String?
+  engines         String? // JSON array of engine ids found on this machine
   lastConnectedAt DateTime @default(now())
 
   agentToken AgentToken @relation(fields: [agentTokenId], references: [id], onDelete: Cascade)
   project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+// ── Agent Mesh ───────────────────────────────────────────────────────────────
+// A directed permission: agents of `fromProject` may hand work to the agents of
+// `toProject`. Only an owner/admin of `toProject` (the side doing the work) can
+// create or remove it.
+model MeshLink {
+  id            String   @id @default(cuid())
+  fromProjectId String
+  toProjectId   String
+  createdById   String
+  note          String?
+  createdAt     DateTime @default(now())
+
+  fromProject Project @relation("MeshLinkFrom", fields: [fromProjectId], references: [id], onDelete: Cascade)
+  toProject   Project @relation("MeshLinkTo", fields: [toProjectId], references: [id], onDelete: Cascade)
+  createdBy   User    @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@unique([fromProjectId, toProjectId])
+  @@index([toProjectId])
+}
+
+// One request sent over a MeshLink. It runs as a Prompt in `toProject`; when
+// that prompt completes, its result becomes this request's response.
+model MeshRequest {
+  id               String    @id @default(cuid())
+  fromProjectId    String
+  toProjectId      String
+  fromAgentTokenId String? // set when an agent asked
+  fromUserId       String? // set when a person asked from the dashboard
+  content          String
+  status           String    @default("pending") // pending | running | completed | failed
+  response         String?
+  promptId         String?   @unique
+  createdAt        DateTime  @default(now())
+  completedAt      DateTime?
+
+  fromProject Project @relation("MeshRequestFrom", fields: [fromProjectId], references: [id], onDelete: Cascade)
+  toProject   Project @relation("MeshRequestTo", fields: [toProjectId], references: [id], onDelete: Cascade)
+  prompt      Prompt? @relation(fields: [promptId], references: [id], onDelete: SetNull)
+
+  @@index([fromProjectId, createdAt])
+  @@index([toProjectId, createdAt])
 }
