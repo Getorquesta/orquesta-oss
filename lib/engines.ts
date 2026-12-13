@@ -52,7 +52,7 @@ export const ENGINES: EngineInfo[] = [
     modelHint: 'provider/model, e.g. anthropic/claude-sonnet-4',
   },
   {
-    id: 'aider', name: 'Aider', vendor: 'Open source', kind: 'agent', mark: 'AI', tint: 'amber',
+    id: 'aider', name: 'Aider', vendor: 'Open source', kind: 'agent', mark: 'ai', tint: 'amber',
     summary: 'Pair-programming agent that commits as it goes; bring any model.',
     install: 'python -m pip install aider-install && aider-install',
     modelHint: 'e.g. sonnet, deepseek, ollama_chat/qwen2.5-coder',
