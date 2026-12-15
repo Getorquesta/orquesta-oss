@@ -53,7 +53,8 @@ export async function PATCH(
   try {
     // Accepts both agent token (X-Agent-Token) and session (dashboard)
     const rawToken = req.headers.get('x-agent-token') || ''
-    let projectId: string | null = null
+    let agentProjectId: string | null = null
+    let userId: string | null = null
 
     if (rawToken) {
       const tokenHash = hashToken(rawToken)
@@ -63,12 +64,29 @@ export async function PATCH(
       if (!agentToken) {
         return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
       }
-      projectId = agentToken.projectId
+      agentProjectId = agentToken.projectId
     } else {
       const session = await auth.api.getSession({ headers: req.headers })
       if (!session) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
       }
+      userId = session.user.id
+    }
+
+    const existing = await db.prompt.findUnique({
+      where: { id: promptId },
+      select: { projectId: true },
+    })
+    if (!existing) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    }
+
+    // The agent or user must belong to the project that owns this prompt
+    const allowed = userId
+      ? !!(await db.projectMember.findFirst({ where: { userId, projectId: existing.projectId } }))
+      : agentProjectId === existing.projectId
+    if (!allowed) {
+      return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
 
     const body = await req.json()
