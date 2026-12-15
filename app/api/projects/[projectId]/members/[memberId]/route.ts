@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { auth } from '@/lib/auth'
+import { disconnectMember } from '@/lib/socket'
 
 export async function PATCH(
   req: NextRequest,
@@ -77,6 +78,7 @@ export async function DELETE(
     }
 
     await db.projectMember.delete({ where: { id: memberId } })
+    await disconnectMember(target.userId, projectId)
     return NextResponse.json({ ok: true })
   } catch (err) {
     console.error('[api/projects/[id]/members/[memberId] DELETE]', err)

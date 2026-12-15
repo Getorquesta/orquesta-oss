@@ -246,7 +246,34 @@ async function handleAgentConnection(socket: Socket) {
 
 // ── Dashboard connections ─────────────────────────────────────────────────────
 
+// The projects a dashboard socket has joined, and the session that opened each.
+// Kept on `socket.data` so access can be checked again after the join.
+type Grants = Record<string, { userId: string; sessionId: string }>
+
+// Dashboard events relayed to the rest of the project room.
+const DASHBOARD_EVENTS = [
+  // Interactive session
+  'session:start',
+  'session:input',
+  'session:resize',
+  'session:force_end',
+  // Hosted-hook enrollment (configure `.orquesta.json` + `.claude/settings.json`
+  // so local CLI sessions report to a hosted project)
+  'hook:init',
+  'hook:init-project',
+  'hook:status',
+  // External session detection (import running CLIs)
+  'sessions:external-list',
+  'sessions:external-list-result',
+  'sessions:external-attach',
+  'sessions:external-detach',
+  'sessions:external-data',
+]
+
 async function handleDashboardConnection(socket: Socket) {
+  const grants: Grants = {}
+  socket.data.grants = grants
+
   // Dashboard joins a project room after auth check
   socket.on('join:project', async (data: { projectId: string; sessionToken: string }) => {
     try {
@@ -282,6 +309,7 @@ async function handleDashboardConnection(socket: Socket) {
       }
 
       const room = `project-${projectId}`
+      grants[projectId] = { userId: session.userId, sessionId: session.id }
       socket.join(room)
       socket.data.userId = session.userId
       socket.data.projectId = projectId
@@ -297,60 +325,58 @@ async function handleDashboardConnection(socket: Socket) {
     }
   })
 
-  // Dashboard → Agent: interactive session
-  socket.on('session:start', (data) => {
-    const room = `project-${socket.data.projectId}`
-    socket.to(room).emit('session:start', data)
-  })
-  socket.on('session:input', (data) => {
-    const room = `project-${socket.data.projectId}`
-    socket.to(room).emit('session:input', data)
-  })
-  socket.on('session:resize', (data) => {
-    const room = `project-${socket.data.projectId}`
-    socket.to(room).emit('session:resize', data)
-  })
-  socket.on('session:force_end', (data) => {
-    const room = `project-${socket.data.projectId}`
-    socket.to(room).emit('session:force_end', data)
-  })
+  // Each event waits for the one before it: the access check is async, and
+  // keystrokes must reach the terminal in the order they were typed.
+  let queue: Promise<void> = Promise.resolve()
+  for (const event of DASHBOARD_EVENTS) {
+    socket.on(event, (data) => {
+      const projectId = socket.data.projectId as string | undefined
+      queue = queue.then(async () => {
+        const grant = projectId ? grants[projectId] : undefined
+        if (!projectId || !grant) return
+        if (!(await hasAccess(grant, projectId))) {
+          dropFromProject(socket, projectId)
+          return
+        }
+        socket.to(`project-${projectId}`).emit(event, event === 'sessions:external-list' ? data || {} : data)
+      }).catch((err) => console.error(`[socket] Failed to relay ${event}:`, err))
+    })
+  }
+}
 
-  // Dashboard → Agent: hosted-hook enrollment (configure `.orquesta.json` +
-  // `.claude/settings.json` so local CLI sessions report to a hosted project).
-  socket.on('hook:init', (data) => {
-    const room = `project-${socket.data.projectId}`
-    socket.to(room).emit('hook:init', data)
+/** Whether the session is still valid and its user still a member of the project. */
+async function hasAccess(grant: Grants[string], projectId: string): Promise<boolean> {
+  const session = await db.session.findFirst({
+    where: {
+      id: grant.sessionId,
+      expiresAt: { gt: new Date() },
+      user: { projectMembers: { some: { projectId } } },
+    },
+    select: { id: true },
   })
-  socket.on('hook:init-project', (data) => {
-    const room = `project-${socket.data.projectId}`
-    socket.to(room).emit('hook:init-project', data)
-  })
-  socket.on('hook:status', (data) => {
-    const room = `project-${socket.data.projectId}`
-    socket.to(room).emit('hook:status', data)
-  })
+  return !!session
+}
 
-  // External session detection (import running CLIs)
-  socket.on('sessions:external-list', (data) => {
-    const room = `project-${socket.data.projectId}`
-    socket.to(room).emit('sessions:external-list', data || {})
-  })
-  socket.on('sessions:external-list-result', (data) => {
-    const room = `project-${socket.data.projectId}`
-    socket.to(room).emit('sessions:external-list-result', data)
-  })
-  socket.on('sessions:external-attach', (data) => {
-    const room = `project-${socket.data.projectId}`
-    socket.to(room).emit('sessions:external-attach', data)
-  })
-  socket.on('sessions:external-detach', (data) => {
-    const room = `project-${socket.data.projectId}`
-    socket.to(room).emit('sessions:external-detach', data)
-  })
-  socket.on('sessions:external-data', (data) => {
-    const room = `project-${socket.data.projectId}`
-    socket.to(room).emit('sessions:external-data', data)
-  })
+/** Take a dashboard socket out of a project; close it if it has no other. */
+function dropFromProject(socket: Pick<Socket, 'data' | 'emit' | 'leave' | 'disconnect'>, projectId: string) {
+  const grants = socket.data.grants as Grants
+  delete grants[projectId]
+  socket.leave(`project-${projectId}`)
+  socket.emit('error', { message: 'Access denied' })
+  if (Object.keys(grants).length === 0) socket.disconnect(true)
+}
+
+// ── Access changes (called from the REST routes) ──────────────────────────────
+
+/** Stop a removed member's open dashboards from receiving project events. */
+export async function disconnectMember(userId: string, projectId: string) {
+  const io = global.socketIO
+  if (!io) return
+  for (const socket of await io.in(`project-${projectId}`).fetchSockets()) {
+    if ((socket.data?.grants as Grants | undefined)?.[projectId]?.userId === userId) {
+      dropFromProject(socket as unknown as Socket, projectId)
+    }
+  }
 }
 
 export function hashToken(token: string): string {

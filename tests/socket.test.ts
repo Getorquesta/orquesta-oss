@@ -1,6 +1,6 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { startServer } from './helpers'
+import { request, settle, startServer, until } from './helpers'
 
 let t: Awaited<ReturnType<typeof startServer>>
 before(async () => { t = await startServer() })
@@ -25,4 +25,74 @@ test('joining a project needs a live session and membership', async () => {
   assert.equal((await t.dashboard(project.id, outsider.token)).outcome, 'Access denied')
   await t.db.session.updateMany({ where: { userId: owner.id }, data: { expiresAt: new Date(0) } })
   assert.equal((await t.dashboard(project.id, owner.token)).outcome, 'Invalid session')
+})
+
+test('terminal input reaches the agent in order, for any member', async () => {
+  const member = await t.user('order-member')
+  const project = await t.project('order', { [member.id]: 'member' })
+  const agent = await t.agent((await t.agentToken(project.id)).raw, project.id)
+  const { socket } = await t.dashboard(project.id, member.token)
+
+  const got: number[] = []
+  agent.on('session:input', (d: { data: number }) => got.push(d.data))
+  const sent = Array.from({ length: 200 }, (_, i) => i)
+  for (const data of sent) socket.emit('session:input', { sessionId: 's', data })
+  await until(() => got.length === sent.length)
+  assert.deepEqual(got, sent)
+})
+
+test('terminal events stop once membership or session is gone', async () => {
+  for (const lose of ['member', 'session'] as const) {
+    const user = await t.user(`lose-${lose}`)
+    const project = await t.project(lose, { [user.id]: 'member' })
+    const agent = await t.agent((await t.agentToken(project.id)).raw, project.id)
+    const { socket } = await t.dashboard(project.id, user.token)
+
+    let got = 0
+    agent.on('session:start', () => got++)
+    socket.emit('session:start', {})
+    await until(() => got === 1)
+
+    if (lose === 'member') await t.db.projectMember.deleteMany({ where: { userId: user.id } })
+    else await t.db.session.deleteMany({ where: { userId: user.id } })
+    socket.emit('session:start', {})
+    await settle()
+    assert.equal(got, 1, lose)
+    assert.equal(socket.connected, false, lose)
+  }
+})
+
+test('a removed member stops receiving that project only', async () => {
+  const { DELETE } = await import('../app/api/projects/[projectId]/members/[memberId]/route')
+  const owner = await t.user('remove-owner')
+  const member = await t.user('remove-member')
+  const roles = { [owner.id]: 'owner', [member.id]: 'member' }
+  const project = await t.project('remove', roles)
+  const other = await t.project('keep', roles)
+  const agent = await t.agent((await t.agentToken(project.id)).raw, project.id)
+  const otherAgent = await t.agent((await t.agentToken(other.id)).raw, other.id)
+
+  const watching = async (token: string) => {
+    const { socket } = await t.dashboard(project.id, token)
+    const joined = new Promise((r) => socket.once('joined', r))
+    socket.emit('join:project', { projectId: other.id, sessionToken: token })
+    await joined
+    const got: string[] = []
+    socket.on('session:output', (d: { data: string }) => got.push(d.data))
+    return got
+  }
+  const ownerGot = await watching(owner.token)
+  const memberGot = await watching(member.token)
+
+  const memberId = project.members.find((m) => m.userId === member.id)!.id
+  const res = await DELETE(request('DELETE', undefined, { cookie: owner.cookie }), {
+    params: Promise.resolve({ projectId: project.id, memberId }),
+  })
+  assert.equal(res.status, 200)
+
+  agent.emit('session:output', { data: 'removed' })
+  otherAgent.emit('session:output', { data: 'kept' })
+  await until(() => ownerGot.length === 2)
+  await settle()
+  assert.deepEqual(memberGot, ['kept'])
 })
