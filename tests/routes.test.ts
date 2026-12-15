@@ -32,3 +32,18 @@ test('a prompt is updated only from its own project', async () => {
   assert.equal((await stored()).result, 'edited')
   assert.equal(await patch({ cookie: member.cookie }, {}, 'missing'), 404)
 })
+
+test('inviting a member takes an email address', async () => {
+  const { POST } = await import('../app/api/projects/[projectId]/members/route')
+  const owner = await t.user('invite-owner')
+  const guest = await t.user('invite-guest')
+  const project = await t.project('invite', { [owner.id]: 'owner' })
+
+  const invite = async (email: unknown) =>
+    (await POST(request('POST', { email }, { cookie: owner.cookie }), { params: Promise.resolve({ projectId: project.id }) })).status
+  for (const email of [undefined, '', { not: owner.email }, { startsWith: 'invite-g' }, [guest.email]]) {
+    assert.equal(await invite(email), 400, JSON.stringify(email))
+  }
+  assert.equal(await t.db.projectMember.count({ where: { projectId: project.id } }), 1)
+  assert.equal(await invite(guest.email), 201)
+})

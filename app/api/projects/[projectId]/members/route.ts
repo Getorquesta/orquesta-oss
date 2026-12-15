@@ -51,7 +51,7 @@ export async function POST(
     const body = await req.json()
     const { email, role = 'member' } = body
 
-    if (!email) {
+    if (typeof email !== 'string' || !email) {
       return NextResponse.json({ error: 'Email required' }, { status: 400 })
     }
 
