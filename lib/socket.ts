@@ -250,9 +250,19 @@ async function handleDashboardConnection(socket: Socket) {
   // Dashboard joins a project room after auth check
   socket.on('join:project', async (data: { projectId: string; sessionToken: string }) => {
     try {
+      const { projectId, sessionToken } = data || {}
+      if (typeof sessionToken !== 'string' || !sessionToken) {
+        socket.emit('error', { message: 'Invalid session' })
+        return
+      }
+      if (typeof projectId !== 'string' || !projectId) {
+        socket.emit('error', { message: 'Access denied' })
+        return
+      }
+
       // Validate session token
       const session = await db.session.findFirst({
-        where: { token: data.sessionToken, expiresAt: { gt: new Date() } },
+        where: { token: sessionToken, expiresAt: { gt: new Date() } },
         include: { user: true },
       })
 
@@ -263,7 +273,7 @@ async function handleDashboardConnection(socket: Socket) {
 
       // Verify user is member of this project
       const member = await db.projectMember.findFirst({
-        where: { userId: session.userId, projectId: data.projectId },
+        where: { userId: session.userId, projectId },
       })
 
       if (!member) {
@@ -271,17 +281,17 @@ async function handleDashboardConnection(socket: Socket) {
         return
       }
 
-      const room = `project-${data.projectId}`
+      const room = `project-${projectId}`
       socket.join(room)
       socket.data.userId = session.userId
-      socket.data.projectId = data.projectId
+      socket.data.projectId = projectId
 
       // Tell dashboard the current agent connection status immediately
       // so it doesn't have to wait for the next connect/disconnect event
       const roomSockets = await global.socketIO!.in(room).fetchSockets()
       const connectedAgents = roomSockets.filter((s) => s.data?.isAgent).length
-      socket.emit('agent:status', { connectedAgents, projectId: data.projectId })
-      socket.emit('joined', { projectId: data.projectId })
+      socket.emit('agent:status', { connectedAgents, projectId })
+      socket.emit('joined', { projectId })
     } catch (err) {
       console.error('[socket] Dashboard join error:', err)
     }
