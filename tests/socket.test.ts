@@ -96,3 +96,23 @@ test('a removed member stops receiving that project only', async () => {
   await settle()
   assert.deepEqual(memberGot, ['kept'])
 })
+
+test('revoking an agent token closes its connection', async () => {
+  const byProject = await import('../app/api/projects/[projectId]/agent-tokens/[tokenId]/route')
+  const byId = await import('../app/api/agents/[id]/route')
+  const owner = await t.user('revoke-owner')
+  const project = await t.project('revoke', { [owner.id]: 'owner' })
+  const [a, b, kept] = [await t.agentToken(project.id), await t.agentToken(project.id), await t.agentToken(project.id)]
+  const agentA = await t.agent(a.raw, project.id)
+  const agentB = await t.agent(b.raw, project.id)
+  const agentKept = await t.agent(kept.raw, project.id)
+  await until(() => agentA.connected && agentB.connected && agentKept.connected)
+  await settle()
+
+  const req = () => request('DELETE', undefined, { cookie: owner.cookie })
+  const resA = await byProject.DELETE(req(), { params: Promise.resolve({ projectId: project.id, tokenId: a.id }) })
+  const resB = await byId.DELETE(req(), { params: Promise.resolve({ id: b.id }) })
+  assert.deepEqual([resA.status, resB.status], [200, 200])
+  await settle()
+  assert.deepEqual([agentA.connected, agentB.connected, agentKept.connected], [false, false, true])
+})

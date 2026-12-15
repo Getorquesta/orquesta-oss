@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { auth } from '@/lib/auth'
+import { disconnectAgent } from '@/lib/socket'
 
 export async function DELETE(
   req: NextRequest,
@@ -22,6 +23,7 @@ export async function DELETE(
       where: { id: tokenId, projectId },
       data: { revokedAt: new Date() },
     })
+    disconnectAgent(tokenId)
 
     return NextResponse.json({ ok: true })
   } catch (err) {

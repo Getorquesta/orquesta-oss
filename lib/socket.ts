@@ -379,6 +379,11 @@ export async function disconnectMember(userId: string, projectId: string) {
   }
 }
 
+/** Close the live connections of a revoked agent token. */
+export function disconnectAgent(agentTokenId: string) {
+  global.socketIO?.in(`agent-${agentTokenId}`).disconnectSockets(true)
+}
+
 export function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex')
 }
