@@ -31,6 +31,20 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     const logs: LogEntry[] = Array.isArray(body) ? body : [body]
 
+    if (logs.some((log) => typeof log?.promptId !== 'string' || !log.promptId)) {
+      return NextResponse.json({ error: 'promptId required' }, { status: 400 })
+    }
+
+    // An agent may only write to prompts of its own project. Unknown and foreign
+    // prompts get the same answer, and either one rejects the whole batch.
+    const promptIds = [...new Set(logs.map((log) => log.promptId))]
+    const owned = await db.prompt.count({
+      where: { id: { in: promptIds }, projectId: agentToken.projectId },
+    })
+    if (owned !== promptIds.length) {
+      return NextResponse.json({ error: 'Prompt not found' }, { status: 404 })
+    }
+
     await db.agentLog.createMany({
       data: logs.map((log) => ({
         promptId: log.promptId,

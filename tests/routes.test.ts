@@ -33,6 +33,35 @@ test('a prompt is updated only from its own project', async () => {
   assert.equal(await patch({ cookie: member.cookie }, {}, 'missing'), 404)
 })
 
+test('an agent logs only to prompts of its own project', async () => {
+  const { POST } = await import('../app/api/agent/logs/route')
+  const user = await t.user('logs-user')
+  const project = await t.project('logs', { [user.id]: 'owner' })
+  const other = await t.project('logs-other', { [user.id]: 'owner' })
+  const agent = await t.agentToken(project.id)
+  const newPrompt = (projectId: string) => t.db.prompt.create({ data: { projectId, userId: user.id, content: 'hi' } })
+  const own = await newPrompt(project.id)
+  const own2 = await newPrompt(project.id)
+  const foreign = await newPrompt(other.id)
+
+  const post = async (body: unknown) => (await POST(request('POST', body, { 'x-agent-token': agent.raw }))).status
+  const log = (promptId: unknown) => ({ promptId, message: 'x' })
+  const count = () => t.db.agentLog.count({ where: { promptId: { in: [own.id, own2.id, foreign.id] } } })
+
+  assert.equal(await post(log(foreign.id)), 404)
+  assert.equal(await post(log('missing')), 404)
+  // One foreign prompt rejects the whole batch
+  assert.equal(await post([log(own.id), log(foreign.id)]), 404)
+  for (const bad of [log(undefined), log(''), log({ not: '' }), null]) {
+    assert.equal(await post([bad]), 400, JSON.stringify(bad))
+  }
+  assert.equal(await count(), 0)
+
+  assert.equal(await post(log(own.id)), 200)
+  assert.equal(await post([log(own.id), log(own.id), log(own2.id)]), 200)
+  assert.equal(await count(), 4)
+})
+
 test('inviting a member takes an email address', async () => {
   const { POST } = await import('../app/api/projects/[projectId]/members/route')
   const owner = await t.user('invite-owner')
