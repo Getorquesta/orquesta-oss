@@ -66,6 +66,7 @@ async function handleAgentConnection(socket: Socket) {
   const room = `project-${agentToken.projectId}`
   socket.join(room)
   socket.join(`agent-${agentToken.id}`)
+  socket.join(agentsRoom(agentToken.projectId))
   socket.data.agentTokenId = agentToken.id
   socket.data.projectId = agentToken.projectId
   socket.data.isAgent = true
@@ -250,7 +251,8 @@ async function handleAgentConnection(socket: Socket) {
 // Kept on `socket.data` so access can be checked again after the join.
 type Grants = Record<string, { userId: string; sessionId: string }>
 
-// Dashboard events relayed to the rest of the project room.
+// Dashboard events relayed to the project's agents. Never to other dashboards:
+// some of them carry the sender's hosted token.
 const DASHBOARD_EVENTS = [
   // Interactive session
   'session:start',
@@ -264,10 +266,8 @@ const DASHBOARD_EVENTS = [
   'hook:status',
   // External session detection (import running CLIs)
   'sessions:external-list',
-  'sessions:external-list-result',
   'sessions:external-attach',
   'sessions:external-detach',
-  'sessions:external-data',
 ]
 
 async function handleDashboardConnection(socket: Socket) {
@@ -338,7 +338,7 @@ async function handleDashboardConnection(socket: Socket) {
           dropFromProject(socket, projectId)
           return
         }
-        socket.to(`project-${projectId}`).emit(event, event === 'sessions:external-list' ? data || {} : data)
+        socket.to(agentsRoom(projectId)).emit(event, event === 'sessions:external-list' ? data || {} : data)
       }).catch((err) => console.error(`[socket] Failed to relay ${event}:`, err))
     })
   }
@@ -383,6 +383,8 @@ export async function disconnectMember(userId: string, projectId: string) {
 export function disconnectAgent(agentTokenId: string) {
   global.socketIO?.in(`agent-${agentTokenId}`).disconnectSockets(true)
 }
+
+const agentsRoom = (projectId: string) => `agents-${projectId}`
 
 export function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex')

@@ -26,6 +26,7 @@ const { spawn } = require('child_process')
 const path = require('path')
 const os = require('os')
 const { buildCommand, detectEngines, INSTALL_HINTS } = require('./engines')
+const { claudeProjectsRoot, resolveDir, resolveTranscript, resolveHostedUrl } = require('./guards')
 const AGENT_VERSION = '0.4.0'
 
 // ── Parse args ───────────────────────────────────────────────────────────────
@@ -410,11 +411,17 @@ function emitSessionMeta(sessionId) {
 }
 
 socket.on('session:start', ({ sessionId, cellId, rows = 24, cols = 80, cliType = 'shell', cwd, hostedApiUrl, hostedToken }) => {
+  let sessionCwd, apiUrl
+  try {
+    sessionCwd = resolveDir(workdir, cwd)
+    if (hostedApiUrl) apiUrl = resolveHostedUrl(hostedApiUrl)
+  } catch (err) {
+    return socket.emit('session:error', { sessionId, message: err.message })
+  }
   try {
     const pty = ptyModule
     if (!pty) throw new Error('no PTY binding')
     const { command, args } = resolveSessionCommand(cliType)
-    const sessionCwd = cwd || workdir
 
     // If orquesta-cli + hosted token, pass --token so it auto-connects
     const finalArgs = [...args]
@@ -425,7 +432,7 @@ socket.on('session:start', ({ sessionId, cellId, rows = 24, cols = 80, cliType =
     // Hosted-hook belt-and-suspenders: when the pane is configured to report to
     // a hosted Orquesta project, point the CLI's own reporter at it.
     const sessionEnv = { ...process.env }
-    if (hostedApiUrl) sessionEnv.ORQUESTA_API_URL = hostedApiUrl
+    if (apiUrl) sessionEnv.ORQUESTA_API_URL = apiUrl
     if (hostedToken) sessionEnv.ORQUESTA_TOKEN = hostedToken
 
     const term = pty.spawn(command, finalArgs, {
@@ -501,10 +508,6 @@ socket.on('session:force_end', ({ sessionId }) => {
 
 const fsp = require('fs/promises')
 
-function hookTargetDir(cwd) {
-  return cwd || process.env.ORQUESTA_WORKDIR || process.cwd()
-}
-
 // Resolve the orquesta-agent binary once (PATH-based; works for standalone too).
 function resolveOrquestaAgentBin() {
   try {
@@ -537,17 +540,26 @@ async function readHookStatus(dir) {
 
 // Dashboard asks: is this dir already hooked, and to which hosted project?
 socket.on('hook:status', async ({ cwd } = {}) => {
-  const dir = hookTargetDir(cwd)
+  let dir
+  try { dir = resolveDir(workdir, cwd) } catch { return socket.emit('hook:status_result', { cwd, configured: false }) }
   const status = await readHookStatus(dir)
   socket.emit('hook:status_result', { cwd: dir, ...status })
 })
 
 // Dashboard asks: enrol this dir into a hosted project via `orquesta-agent init`.
 socket.on('hook:init', async ({ token, apiUrl, cwd } = {}) => {
-  const dir = hookTargetDir(cwd)
+  let dir = cwd
   const emitFail = (message) => socket.emit('hook:result', { ok: false, cwd: dir, message })
 
   if (!token || typeof token !== 'string') return emitFail('A hosted token (oat_… or oclt_…) is required.')
+
+  let hostedUrl
+  try {
+    dir = resolveDir(workdir, cwd)
+    hostedUrl = resolveHostedUrl(apiUrl)
+  } catch (err) {
+    return emitFail(err.message)
+  }
 
   const bin = resolveOrquestaAgentBin()
   if (!bin) {
@@ -555,7 +567,7 @@ socket.on('hook:init', async ({ token, apiUrl, cwd } = {}) => {
   }
 
   const initArgs = ['init', '--token', token]
-  if (apiUrl) initArgs.push('--api-url', apiUrl)
+  if (apiUrl) initArgs.push('--api-url', hostedUrl)
 
   const child = spawn(bin, initArgs, { cwd: dir, env: process.env })
   let out = ''
@@ -587,12 +599,19 @@ socket.on('hook:init', async ({ token, apiUrl, cwd } = {}) => {
 // without requiring the orquesta-agent binary. Used when the user selects a
 // specific project from the per-pane dropdown.
 socket.on('hook:init-project', async ({ token, apiUrl, projectId, projectName, cwd } = {}) => {
-  const dir = hookTargetDir(cwd)
+  let dir = cwd
   const emitResult = (ok, message, extra = {}) =>
     socket.emit('hook:result', { ok, cwd: dir, message, ...extra })
 
   if (!token || !projectId) {
     return emitResult(false, 'Token and projectId are required.')
+  }
+  let hostedUrl
+  try {
+    dir = resolveDir(workdir, cwd)
+    hostedUrl = resolveHostedUrl(apiUrl)
+  } catch (err) {
+    return emitResult(false, err.message)
   }
 
   try {
@@ -601,9 +620,11 @@ socket.on('hook:init-project', async ({ token, apiUrl, projectId, projectName, c
       projectId,
       ...(projectName ? { projectName } : {}),
       token,
-      apiUrl: apiUrl || 'https://getorquesta.com',
+      apiUrl: hostedUrl,
     }
-    await fsp.writeFile(orquestaJson, JSON.stringify(config, null, 2) + '\n')
+    // Holds a token: readable by this user only, also when the file already existed.
+    await fsp.chmod(orquestaJson, 0o600).catch(() => {})
+    await fsp.writeFile(orquestaJson, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 })
 
     // .gitignore — ensure .orquesta.json is listed
     const gitignorePath = path.join(dir, '.gitignore')
@@ -662,10 +683,6 @@ socket.on('hook:init-project', async ({ token, apiUrl, projectId, projectName, c
 // dashboard can "attach" to it by tailing the file.
 
 
-function claudeProjectsRoot() {
-  return path.join(os.homedir(), '.claude', 'projects')
-}
-
 // Decode the Claude project dir name back to the original cwd
 function decodeDirName(encoded) {
   // Claude Code encodes cwd as: /home/user/foo → -home-user-foo
@@ -718,10 +735,18 @@ socket.on('sessions:external-list', async () => {
 
 // Tail an external Claude transcript and stream its content to the dashboard
 const activeTailers = new Map()
+const MAX_TAILERS = 20
 
-socket.on('sessions:external-attach', ({ sessionId, file } = {}) => {
+socket.on('sessions:external-attach', ({ sessionId, file: requested } = {}) => {
+  const file = resolveTranscript(requested)
   if (!sessionId || !file) return
   if (activeTailers.has(sessionId)) return // already tailing
+  // Closed tabs never detach: make room by dropping the oldest one.
+  if (activeTailers.size >= MAX_TAILERS) {
+    const [oldest, tailer] = activeTailers.entries().next().value
+    tailer.stop()
+    activeTailers.delete(oldest)
+  }
 
   let offset = 0
   let stopped = false

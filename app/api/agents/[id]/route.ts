@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { auth } from '@/lib/auth'
 import { disconnectAgent } from '@/lib/socket'
+import { isAdminRole } from '@/lib/mesh'
 
 // DELETE: Revoke an agent token
 export async function DELETE(
@@ -27,7 +28,7 @@ export async function DELETE(
     where: { userId: session.user.id, projectId: token.projectId },
   })
 
-  if (!membership) {
+  if (!isAdminRole(membership?.role)) {
     return NextResponse.json({ error: 'Access denied' }, { status: 403 })
   }
 

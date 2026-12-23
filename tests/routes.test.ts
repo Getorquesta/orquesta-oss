@@ -76,3 +76,26 @@ test('inviting a member takes an email address', async () => {
   assert.equal(await t.db.projectMember.count({ where: { projectId: project.id } }), 1)
   assert.equal(await invite(guest.email), 201)
 })
+
+test('the hosted proxy needs a session, https and no redirects', async (ctx) => {
+  const { POST } = await import('../app/api/hosted/proxy/route')
+  const user = await t.user('proxy-user')
+  let status = 200
+  const calls: RequestInit[] = []
+  ctx.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    calls.push(init)
+    return new Response('{}', { status, headers: status === 302 ? { location: 'https://example.com' } : {} })
+  })
+  const post = async (url: string, cookie = user.cookie) =>
+    (await POST(request('POST', { url, token: 'x' }, { cookie }))).status
+
+  assert.equal(await post('https://getorquesta.com/api', ''), 401)
+  assert.equal(await post('http://getorquesta.com/api'), 403)
+  assert.equal(await post('https://getorquesta.com:8443/api'), 403)
+  assert.equal(await post('https://example.com/api'), 403)
+  assert.equal(calls.length, 0)
+  assert.equal(await post('https://getorquesta.com/api'), 200)
+  assert.equal(calls[0].redirect, 'manual')
+  status = 302
+  assert.equal(await post('https://getorquesta.com/api'), 502)
+})

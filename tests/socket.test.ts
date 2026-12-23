@@ -116,3 +116,41 @@ test('revoking an agent token closes its connection', async () => {
   await settle()
   assert.deepEqual([agentA.connected, agentB.connected, agentKept.connected], [false, false, true])
 })
+
+test('what a dashboard sends reaches the agents, not other dashboards', async () => {
+  const owner = await t.user('relay-owner')
+  const member = await t.user('relay-member')
+  const project = await t.project('relay', { [owner.id]: 'owner', [member.id]: 'member' })
+  const agent = await t.agent((await t.agentToken(project.id)).raw, project.id)
+  const { socket } = await t.dashboard(project.id, owner.token)
+  const { socket: other } = await t.dashboard(project.id, member.token)
+
+  const seen: string[] = []
+  const agentGot: string[] = []
+  other.onAny((event) => seen.push(event))
+  agent.onAny((event) => agentGot.push(event))
+  seen.length = 0
+  for (const event of ['session:start', 'hook:init', 'hook:init-project', 'sessions:external-data']) {
+    socket.emit(event, { hostedToken: 'x', token: 'x' })
+  }
+  await until(() => agentGot.length === 3)
+  await settle()
+  assert.deepEqual(agentGot, ['session:start', 'hook:init', 'hook:init-project'])
+  assert.deepEqual(seen, [])
+})
+
+test('only an owner or admin revokes an agent token', async () => {
+  const { DELETE } = await import('../app/api/agents/[id]/route')
+  const users = { owner: await t.user('del-owner'), admin: await t.user('del-admin'), member: await t.user('del-member') }
+  const outsider = await t.user('del-outsider')
+  const project = await t.project('del', Object.fromEntries(Object.entries(users).map(([role, u]) => [u.id, role])))
+  const del = async (cookie: string) => {
+    const { id } = await t.agentToken(project.id)
+    const res = await DELETE(request('DELETE', undefined, { cookie }), { params: Promise.resolve({ id }) })
+    return [res.status, !!(await t.db.agentToken.findUniqueOrThrow({ where: { id } })).revokedAt]
+  }
+  assert.deepEqual(await del(users.member.cookie), [403, false])
+  assert.deepEqual(await del(outsider.cookie), [403, false])
+  assert.deepEqual(await del(users.admin.cookie), [200, true])
+  assert.deepEqual(await del(users.owner.cookie), [200, true])
+})

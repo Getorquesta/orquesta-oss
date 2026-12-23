@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { auth } from '@/lib/auth'
 
 /**
  * POST /api/hosted/proxy
@@ -10,6 +11,9 @@ import { NextRequest, NextResponse } from 'next/server'
  * Returns: proxied JSON response
  */
 export async function POST(request: NextRequest) {
+  const session = await auth.api.getSession({ headers: request.headers })
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
   try {
     const payload = await request.json() as {
       url?: string
@@ -25,13 +29,15 @@ export async function POST(request: NextRequest) {
     // Only allow proxying to known Orquesta domains (security: prevent SSRF)
     const parsed = new URL(payload.url)
     const allowedHosts = ['getorquesta.com', 'ws.getorquesta.com']
-    if (!allowedHosts.some(h => parsed.hostname === h || parsed.hostname.endsWith(`.${h}`))) {
+    if (parsed.protocol !== 'https:' || parsed.port || !allowedHosts.some(h => parsed.hostname === h || parsed.hostname.endsWith(`.${h}`))) {
       return NextResponse.json({ error: 'Host not allowed' }, { status: 403 })
     }
 
     const method = payload.method || 'GET'
     const fetchOpts: RequestInit = {
       method,
+      // The token must not follow a redirect to another host.
+      redirect: 'manual',
       headers: {
         'Authorization': `Bearer ${payload.token}`,
         'Content-Type': 'application/json',
@@ -44,6 +50,9 @@ export async function POST(request: NextRequest) {
     }
 
     const res = await fetch(payload.url, fetchOpts)
+    if (res.status >= 300 && res.status < 400) {
+      return NextResponse.json({ error: 'Unexpected redirect' }, { status: 502 })
+    }
     const data = await res.json().catch(() => ({}))
 
     return NextResponse.json(data, { status: res.status })

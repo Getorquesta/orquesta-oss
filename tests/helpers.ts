@@ -35,6 +35,12 @@ export async function startServer() {
 
   return {
     db,
+    url,
+
+    /** Whether an agent of the project is connected. */
+    async online(projectId: string) {
+      return (await server.in(`project-${projectId}`).fetchSockets()).some((s) => s.data.isAgent)
+    },
 
     async user(name: string) {
       const res = await auth.api.signUpEmail({
