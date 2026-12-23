@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
 
     // Only allow proxying to known Orquesta domains (security: prevent SSRF)
     const parsed = new URL(payload.url)
-    const allowedHosts = ['getorquesta.com', 'ws.orquesta.live']
+    const allowedHosts = ['getorquesta.com', 'ws.getorquesta.com']
     if (!allowedHosts.some(h => parsed.hostname === h || parsed.hostname.endsWith(`.${h}`))) {
       return NextResponse.json({ error: 'Host not allowed' }, { status: 403 })
     }

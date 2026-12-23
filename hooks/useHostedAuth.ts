@@ -19,7 +19,7 @@ export interface HostedAuth {
 }
 
 const DEFAULT_API_URL = 'https://getorquesta.com'
-const WS_URL = 'https://ws.orquesta.live'
+const WS_URL = 'https://ws.getorquesta.com'
 const POLL_INTERVAL_MS = 2000
 const POLL_TIMEOUT_MS = 5 * 60 * 1000 // 5 minutes
 
@@ -126,7 +126,7 @@ export function useHostedAuth() {
    * 1. Generate session UUID
    * 2. Open popup to getorquesta.com/cli/auth?session=<id>
    * 3. User logs in (Google/magic-link) and clicks "Authorize"
-   * 4. Hosted mints oclt_ and POSTs to ws.orquesta.live/auth/result
+   * 4. Hosted mints oclt_ and POSTs to ws.getorquesta.com/auth/result
    * 5. We poll GET /auth/result/<id> until we get the token
    * 6. Use the token to fetch projects
    */
@@ -154,7 +154,7 @@ export function useHostedAuth() {
         await new Promise(r => setTimeout(r, POLL_INTERVAL_MS))
 
         try {
-          // Poll through local proxy to avoid CORS with ws.orquesta.live
+          // Poll through local proxy to avoid CORS with ws.getorquesta.com
           const res = await fetch('/api/hosted/proxy', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

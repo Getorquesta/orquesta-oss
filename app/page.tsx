@@ -214,7 +214,7 @@ export default function HomePage() {
               <p className="mt-4 text-lg text-zinc-400">
                 Free and open source. Self-host in minutes. Need more?{' '}
                 <a
-                  href="https://orquesta.live"
+                  href="https://getorquesta.com"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-green-400 underline-offset-4 hover:text-green-300 hover:underline"
@@ -230,7 +230,7 @@ export default function HomePage() {
                   </Button>
                 </Link>
                 <a
-                  href="https://orquesta.live"
+                  href="https://getorquesta.com"
                   target="_blank"
                   rel="noopener noreferrer"
                   className={outlineCta}
@@ -252,8 +252,8 @@ export default function HomePage() {
             <a href="https://github.com/Orquesta-live/orquesta-oss" target="_blank" rel="noopener noreferrer" className="hover:text-zinc-400 transition-colors">
               GitHub
             </a>
-            <a href="https://orquesta.live" target="_blank" rel="noopener noreferrer" className="hover:text-zinc-400 transition-colors">
-              orquesta.live
+            <a href="https://getorquesta.com" target="_blank" rel="noopener noreferrer" className="hover:text-zinc-400 transition-colors">
+              getorquesta.com
             </a>
           </div>
         </div>
