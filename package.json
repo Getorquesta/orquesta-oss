@@ -30,7 +30,7 @@
     "react-grid-layout": "^2.4.0",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.1",
-    "tailwind-merge": "^3.0.2"
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.0.9",
