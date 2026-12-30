@@ -19,13 +19,8 @@ export function getIO(): SocketIOServer {
 export function initSocketIO(httpServer: HttpServer): SocketIOServer {
   if (global.socketIO) return global.socketIO
 
-  global.socketIO = new SocketIOServer(httpServer, {
-    cors: {
-      origin: '*',
-      methods: ['GET', 'POST'],
-    },
-    path: '/api/socket',
-  })
+  // No CORS: dashboards are served from this same origin, agents are not browsers.
+  global.socketIO = new SocketIOServer(httpServer, { path: '/api/socket' })
 
   global.socketIO.on('connection', (socket: Socket) => {
     const clientType = socket.handshake.query.type as string | undefined
@@ -36,6 +31,10 @@ export function initSocketIO(httpServer: HttpServer): SocketIOServer {
       handleDashboardConnection(socket)
     }
   })
+
+  setInterval(() => {
+    revalidateDashboards().catch((err) => console.error('[socket] Failed to revalidate dashboards:', err))
+  }, REVALIDATE_MS).unref()
 
   console.log('[socket] Socket.io server initialized')
   return global.socketIO
@@ -361,6 +360,7 @@ async function hasAccess(grant: Grants[string], projectId: string): Promise<bool
 function dropFromProject(socket: Pick<Socket, 'data' | 'emit' | 'leave' | 'disconnect'>, projectId: string) {
   const grants = socket.data.grants as Grants
   delete grants[projectId]
+  if (socket.data.projectId === projectId) delete socket.data.projectId
   socket.leave(`project-${projectId}`)
   socket.emit('error', { message: 'Access denied' })
   if (Object.keys(grants).length === 0) socket.disconnect(true)
@@ -375,6 +375,21 @@ export async function disconnectMember(userId: string, projectId: string) {
   for (const socket of await io.in(`project-${projectId}`).fetchSockets()) {
     if ((socket.data?.grants as Grants | undefined)?.[projectId]?.userId === userId) {
       dropFromProject(socket as unknown as Socket, projectId)
+    }
+  }
+}
+
+// A dashboard that only watches sends nothing, so nothing else would notice that
+// its session ended.
+const REVALIDATE_MS = 30_000
+
+/** Drop dashboards whose session or membership ended since they joined. */
+export async function revalidateDashboards() {
+  for (const socket of global.socketIO?.sockets.sockets.values() ?? []) {
+    const grants = (socket.data.grants ?? {}) as Grants
+    for (const [projectId, grant] of Object.entries(grants)) {
+      // Skip a grant replaced by a newer join while this one was being checked.
+      if (!(await hasAccess(grant, projectId)) && grants[projectId] === grant) dropFromProject(socket, projectId)
     }
   }
 }

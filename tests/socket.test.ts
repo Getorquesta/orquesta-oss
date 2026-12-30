@@ -154,3 +154,51 @@ test('only an owner or admin revokes an agent token', async () => {
   assert.deepEqual(await del(users.admin.cookie), [200, true])
   assert.deepEqual(await del(users.owner.cookie), [200, true])
 })
+
+test('a dashboard that only watches is dropped once its access ends', async () => {
+  const { revalidateDashboards } = await import('../lib/socket')
+  const owner = await t.user('watch-owner')
+  const member = await t.user('watch-member')
+  const project = await t.project('watch', { [owner.id]: 'owner', [member.id]: 'member' })
+  const agent = await t.agent((await t.agentToken(project.id)).raw, project.id)
+  const watching = await t.dashboard(project.id, owner.token)
+  const ending = await t.dashboard(project.id, member.token)
+  const got = [0, 0]
+  watching.socket.on('session:output', () => got[0]++)
+  ending.socket.on('session:output', () => got[1]++)
+
+  await revalidateDashboards()
+  agent.emit('session:output', { sessionId: 's', data: 'x' })
+  await settle()
+  assert.deepEqual(got, [1, 1])
+
+  await t.db.session.deleteMany({ where: { userId: member.id } })
+  await revalidateDashboards()
+  agent.emit('session:output', { sessionId: 's', data: 'x' })
+  await settle()
+  assert.deepEqual(got, [2, 1])
+  assert.deepEqual([watching.socket.connected, ending.socket.connected], [true, false])
+})
+
+test('a dropped project is no longer the current one', async () => {
+  const { disconnectMember } = await import('../lib/socket')
+  const user = await t.user('current')
+  const roles = { [user.id]: 'member' }
+  const first = await t.project('current-1', roles)
+  const second = await t.project('current-2', roles)
+  const { socket } = await t.dashboard(first.id, user.token)
+  const joined = new Promise((resolve) => socket.once('joined', resolve))
+  socket.emit('join:project', { projectId: second.id, sessionToken: user.token })
+  await joined
+
+  await disconnectMember(user.id, second.id)
+  const server = global.socketIO!.sockets.sockets.get(socket.id!)!
+  assert.deepEqual(Object.keys(server.data.grants), [first.id])
+  assert.equal(server.data.projectId, undefined)
+})
+
+test('other sites cannot read the socket endpoint', async () => {
+  const res = await fetch(`${t.url}/api/socket/?EIO=4&transport=polling`, { headers: { origin: 'https://example.com' } })
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('access-control-allow-origin'), null)
+})
