@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     const { name, description } = body
 
-    if (!name?.trim()) {
+    if (typeof name !== 'string' || !name.trim()) {
       return NextResponse.json({ error: 'Project name required' }, { status: 400 })
     }
 

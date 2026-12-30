@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { auth } from '@/lib/auth'
 import { getIO } from '@/lib/socket'
 import { dispatchPrompt } from '@/lib/dispatch'
+import { intParam } from '@/lib/utils'
 
 export async function GET(
   req: NextRequest,
@@ -19,8 +20,8 @@ export async function GET(
     if (!member) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
     const url = new URL(req.url)
-    const limit = parseInt(url.searchParams.get('limit') || '50', 10)
-    const offset = parseInt(url.searchParams.get('offset') || '0', 10)
+    const limit = intParam(url.searchParams.get('limit'), 50, 1, 200)
+    const offset = intParam(url.searchParams.get('offset'), 0, 0, 1_000_000)
 
     const [prompts, total] = await Promise.all([
       db.prompt.findMany({

@@ -1,5 +1,6 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { NextRequest } from 'next/server'
 import { request, startServer } from './helpers'
 
 let t: Awaited<ReturnType<typeof startServer>>
@@ -98,4 +99,69 @@ test('the hosted proxy needs a session, https and no redirects', async (ctx) => 
   assert.equal(calls[0].redirect, 'manual')
   status = 302
   assert.equal(await post('https://getorquesta.com/api'), 502)
+})
+
+test('a project keeps a valid name', async () => {
+  const { PATCH } = await import('../app/api/projects/[projectId]/route')
+  const owner = await t.user('rename-owner')
+  const project = await t.project('before', { [owner.id]: 'owner' })
+  const patch = async (body: unknown) =>
+    (await PATCH(request('PATCH', body, { cookie: owner.cookie }), { params: Promise.resolve({ projectId: project.id }) })).status
+
+  for (const body of [{ name: '' }, { name: '  ' }, { name: 1 }, { name: null }, { name: ['x'] }, { description: 1 }]) {
+    assert.equal(await patch(body), 400, JSON.stringify(body))
+  }
+  assert.equal(await patch({ name: ' after ' }), 200)
+  assert.equal((await t.db.project.findUniqueOrThrow({ where: { id: project.id } })).name, 'after')
+})
+
+test('a mesh request runs only when an agent takes it', async () => {
+  const { sendMeshRequest } = await import('../lib/mesh')
+  const owner = await t.user('mesh-owner')
+  const from = await t.project('mesh-from', { [owner.id]: 'owner' })
+  const to = await t.project('mesh-to', { [owner.id]: 'owner' })
+  await t.db.meshLink.create({ data: { fromProjectId: from.id, toProjectId: to.id, createdById: owner.id } })
+  const send = async () => {
+    const request = await sendMeshRequest({ fromProjectId: from.id, toProjectId: to.id, content: 'hi', fromUserId: owner.id })
+    const prompt = await t.db.prompt.findUniqueOrThrow({ where: { id: request.promptId! } })
+    return [request.status, prompt.status, prompt.startedAt !== null]
+  }
+
+  assert.deepEqual(await send(), ['pending', 'pending', false])
+  await t.agent((await t.agentToken(to.id)).raw, to.id)
+  assert.deepEqual(await send(), ['running', 'running', true])
+})
+
+test('prompt history is limited to current projects and a page at a time', async () => {
+  const { GET } = await import('../app/api/orquesta-cli/prompts/route')
+  const { hashToken } = await import('../lib/utils')
+  const user = await t.user('history')
+  const project = await t.project('history', { [user.id]: 'member' })
+  await t.db.cliToken.create({ data: { userId: user.id, name: 'test', tokenHash: hashToken('oclt_history') } })
+  await t.db.prompt.createMany({
+    data: Array.from({ length: 205 }, () => ({ projectId: project.id, userId: user.id, content: 'x', source: 'cli' })),
+  })
+  const count = async (query: string) => {
+    const res = await GET(new NextRequest(`http://localhost:3000/api/x${query}`, { headers: { authorization: 'Bearer oclt_history' } }))
+    return (await res.json()).prompts.length
+  }
+
+  assert.deepEqual([await count(''), await count('?limit=2'), await count('?limit=x')], [50, 2, 50])
+  assert.deepEqual([await count('?limit=100000'), await count('?limit=-5')], [200, 1])
+  await t.db.projectMember.deleteMany({ where: { userId: user.id } })
+  assert.equal(await count(''), 0)
+})
+
+test('an agent log batch is bounded', async () => {
+  const { POST } = await import('../app/api/agent/logs/route')
+  const user = await t.user('batch')
+  const project = await t.project('batch', { [user.id]: 'owner' })
+  const agent = await t.agentToken(project.id)
+  const { id: promptId } = await t.db.prompt.create({ data: { projectId: project.id, userId: user.id, content: 'hi' } })
+  const post = async (body: unknown) => (await POST(request('POST', body, { 'x-agent-token': agent.raw }))).status
+
+  assert.equal(await post(Array.from({ length: 1001 }, () => ({ promptId, message: 'x' }))), 413)
+  assert.equal(await post({ promptId, message: 'x'.repeat(1_000_001) }), 413)
+  assert.equal(await post({ promptId, message: 1 }), 400)
+  assert.equal(await t.db.agentLog.count({ where: { promptId } }), 0)
 })

@@ -15,6 +15,12 @@ export function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex')
 }
 
+/** A numeric query parameter, kept between `min` and `max`; `fallback` if it is not a number. */
+export function intParam(raw: string | null, fallback: number, min: number, max: number): number {
+  const n = parseInt(raw ?? '', 10)
+  return Number.isNaN(n) ? fallback : Math.min(max, Math.max(min, n))
+}
+
 export function formatDate(date: Date | string): string {
   return new Date(date).toLocaleDateString('en-US', {
     month: 'short',

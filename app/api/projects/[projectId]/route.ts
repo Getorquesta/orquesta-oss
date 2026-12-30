@@ -47,11 +47,19 @@ export async function PATCH(
     }
 
     const body = await req.json()
+    const { name, description } = body ?? {}
+    if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
+      return NextResponse.json({ error: 'Project name must be a non-empty string' }, { status: 400 })
+    }
+    if (description != null && typeof description !== 'string') {
+      return NextResponse.json({ error: 'Description must be a string' }, { status: 400 })
+    }
+
     const project = await db.project.update({
       where: { id: projectId },
       data: {
-        ...(body.name && { name: body.name.trim() }),
-        ...(body.description !== undefined && { description: body.description?.trim() || null }),
+        ...(name !== undefined && { name: name.trim() }),
+        ...(description !== undefined && { description: description?.trim() || null }),
       },
     })
 

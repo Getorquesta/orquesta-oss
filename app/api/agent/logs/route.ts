@@ -3,6 +3,9 @@ import { db } from '@/lib/db'
 import { getIO } from '@/lib/socket'
 import { hashToken } from '@/lib/utils'
 
+const MAX_BATCH = 1_000
+const MAX_MESSAGE = 1_000_000
+
 interface LogEntry {
   promptId: string
   level: string
@@ -33,6 +36,12 @@ export async function POST(req: NextRequest) {
 
     if (logs.some((log) => typeof log?.promptId !== 'string' || !log.promptId)) {
       return NextResponse.json({ error: 'promptId required' }, { status: 400 })
+    }
+    if (logs.some((log) => typeof log.message !== 'string')) {
+      return NextResponse.json({ error: 'message required' }, { status: 400 })
+    }
+    if (logs.length > MAX_BATCH || logs.some((log) => log.message.length > MAX_MESSAGE)) {
+      return NextResponse.json({ error: 'Batch too large' }, { status: 413 })
     }
 
     // An agent may only write to prompts of its own project. Unknown and foreign

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { hashToken } from '@/lib/utils'
+import { hashToken, intParam } from '@/lib/utils'
 
 // orquesta-cli: list prompt history + create prompts via CLI
 export async function GET(req: NextRequest) {
@@ -21,13 +21,15 @@ export async function GET(req: NextRequest) {
 
     const url = new URL(req.url)
     const projectId = url.searchParams.get('projectId')
-    const limit = parseInt(url.searchParams.get('limit') || '50', 10)
+    const limit = intParam(url.searchParams.get('limit'), 50, 1, 200)
 
     const prompts = await db.prompt.findMany({
       where: {
         userId: cliToken.userId,
         ...(projectId && { projectId }),
         source: 'cli',
+        // Only projects the user still belongs to
+        project: { members: { some: { userId: cliToken.userId } } },
       },
       orderBy: { createdAt: 'desc' },
       take: limit,

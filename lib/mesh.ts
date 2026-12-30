@@ -98,15 +98,14 @@ export async function sendMeshRequest(opts: {
   const ownerId = opts.fromUserId || link.createdById
   const header = `[Mesh request from project "${link.fromProject.name}"]\n\n`
 
-  const { request, prompt } = await db.$transaction(async (tx) => {
+  const { request: created, prompt } = await db.$transaction(async (tx) => {
     const prompt = await tx.prompt.create({
       data: {
         projectId: opts.toProjectId,
         userId: ownerId,
         content: header + content,
         source: 'mesh',
-        status: 'running',
-        startedAt: new Date(),
+        status: 'pending',
       },
     })
     const request = await tx.meshRequest.create({
@@ -116,16 +115,26 @@ export async function sendMeshRequest(opts: {
         fromAgentTokenId: opts.fromAgentTokenId,
         fromUserId: opts.fromUserId,
         content,
-        status: 'running',
+        status: 'pending',
         promptId: prompt.id,
       },
     })
     return { request, prompt }
   })
 
+  // It runs only if an agent took it. The agent may already have finished by the
+  // time this is stored, hence the `pending` condition.
+  let request = created
+  if (await dispatchPrompt(opts.toProjectId, prompt)) {
+    await db.$transaction([
+      db.prompt.updateMany({ where: { id: prompt.id, status: 'pending' }, data: { status: 'running', startedAt: new Date() } }),
+      db.meshRequest.updateMany({ where: { id: created.id, status: 'pending' }, data: { status: 'running' } }),
+    ])
+    request = await db.meshRequest.findUniqueOrThrow({ where: { id: created.id } })
+  }
+
   const io = global.socketIO
   if (io) {
-    await dispatchPrompt(opts.toProjectId, prompt)
     const event = serializeRequest(request)
     io.to(`project-${opts.fromProjectId}`).emit('mesh:request', event)
     io.to(`project-${opts.toProjectId}`).emit('mesh:request', event)
